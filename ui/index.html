@@ -1,0 +1,775 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpsHub 日志查询</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f6f7f9; --panel:#fff; --line:#dfe3e8; --text:#1f2937; --muted:#6b7280; --accent:#0f766e; --danger:#b91c1c; --chip:#eef2f5; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#111827; --panel:#1f2937; --line:#374151; --text:#e5e7eb; --muted:#9ca3af; --accent:#5eead4; --danger:#fca5a5; --chip:#263244; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; gap:12px; padding:12px 18px; background:var(--panel); border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0; }
+  header .muted { color:var(--muted); font-size:12px; }
+  main { padding:16px 18px 32px; max-width:1400px; margin:0 auto; }
+  .toolbar { display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; margin-bottom:12px; }
+  .field { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); }
+  select, input, button { font:inherit; color:inherit; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:6px 9px; }
+  input[type="text"] { min-width:220px; }
+  button { cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#062a26; font-weight:600; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .meta { display:flex; gap:10px; flex-wrap:wrap; color:var(--muted); font-size:12px; margin-bottom:8px; min-height:18px; }
+  .pill { font-size:11px; color:var(--muted); border:1px solid var(--line); padding:1px 6px; border-radius:999px; white-space:nowrap; }
+  .pill.warn { color:var(--danger); border-color:var(--danger); }
+  .layout { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(320px,1fr); gap:14px; }
+  @media (max-width: 980px) { .layout { grid-template-columns:1fr; } }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px; min-height:240px; }
+  .panel h2 { font-size:13px; margin:0 0 8px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.04em; display:flex; align-items:center; gap:8px; }
+  .panel h2 .tiny { margin-left:auto; text-transform:none; letter-spacing:0; font-weight:400; }
+  .tiny { padding:2px 8px; font-size:11px; }
+  .tableWrap { overflow:auto; max-height:62vh; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { position:sticky; top:0; background:var(--panel); color:var(--muted); font-weight:600; z-index:1; }
+  tbody tr { cursor:pointer; }
+  tbody tr:hover { background:var(--bg); }
+  tbody tr.active { outline:1px solid var(--accent); outline-offset:-1px; }
+  td.msg { max-width:520px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
+  pre { margin:0; padding:10px; background:var(--bg); border:1px solid var(--line); border-radius:6px; max-height:52vh; overflow:auto; font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace; white-space:pre-wrap; word-break:break-word; }
+  .status { margin-left:auto; font-size:12px; color:var(--muted); }
+  .status.error { color:var(--danger); }
+  .empty { color:var(--muted); padding:12px 4px; }
+  .hidden { display:none; }
+  .custom-range { display:flex; gap:8px; align-items:flex-end; }
+  .tabs { display:flex; gap:6px; padding:0 18px; background:var(--panel); border-bottom:1px solid var(--line); }
+  .tab { border:none; border-bottom:2px solid transparent; border-radius:0; background:transparent; padding:10px 6px; color:var(--muted); }
+  .tab.active { color:var(--text); border-bottom-color:var(--accent); font-weight:600; }
+  .combo { position:relative; display:flex; gap:4px; }
+  .combo input { flex:1; }
+  .combo-btn { padding:6px 8px; }
+  .combo-list { position:absolute; top:calc(100% + 2px); left:0; right:0; max-height:260px; overflow:auto; background:var(--panel); border:1px solid var(--line); border-radius:6px; z-index:20; box-shadow:0 6px 18px rgba(0,0,0,.12); }
+  .combo-item { padding:6px 9px; cursor:pointer; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .combo-item:hover { background:var(--bg); }
+  .combo-empty { padding:6px 9px; color:var(--muted); font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>OpsHub 日志查询</h1>
+  <span class="muted" id="connectionName"></span>
+  <span class="status" id="status"></span>
+</header>
+<nav class="tabs">
+  <button class="tab active" data-view="logs">日志查询</button>
+  <button class="tab" data-view="traces">链路追踪</button>
+</nav>
+<main>
+  <section id="viewLogs">
+  <div class="toolbar">
+    <label class="field">数据源
+      <select id="datasource"><option value="">默认数据源</option></select>
+    </label>
+    <label class="field">服务（必填）
+      <div class="combo">
+        <input id="service" type="text" placeholder="输入或点击选择服务" autocomplete="off">
+        <button type="button" class="combo-btn" data-combo="service" aria-label="展开服务列表">▾</button>
+        <div class="combo-list hidden" id="serviceList"></div>
+      </div>
+    </label>
+    <label class="field">关键字
+      <input id="queryText" type="text" placeholder="日志关键字，可选">
+    </label>
+    <label class="field">时间范围
+      <select id="range">
+        <option value="15m">最近 15 分钟</option>
+        <option value="1h" selected>最近 1 小时</option>
+        <option value="6h">最近 6 小时</option>
+        <option value="1d">最近 1 天</option>
+        <option value="7d">最近 7 天</option>
+        <option value="custom">自定义</option>
+      </select>
+    </label>
+    <div class="custom-range hidden" id="customRange">
+      <label class="field">开始
+        <input id="startTime" type="datetime-local">
+      </label>
+      <label class="field">结束
+        <input id="endTime" type="datetime-local">
+      </label>
+    </div>
+    <label class="field">条数
+      <select id="limit">
+        <option value="100" selected>100</option>
+        <option value="500">500</option>
+        <option value="1000">1000</option>
+        <option value="2000">2000</option>
+      </select>
+    </label>
+    <label class="field">排序
+      <select id="sortDirection">
+        <option value="desc" selected>时间倒序</option>
+        <option value="asc">时间正序</option>
+      </select>
+    </label>
+    <button id="search" class="primary">查询</button>
+    <button id="refresh" title="刷新数据源与服务">刷新</button>
+  </div>
+
+  <div class="meta" id="resultMeta"></div>
+  <div class="layout">
+    <section class="panel">
+      <h2>查询结果</h2>
+      <div class="tableWrap">
+        <table>
+          <thead>
+            <tr><th>时间</th><th>服务</th><th>级别</th><th>内容</th></tr>
+          </thead>
+          <tbody id="rows">
+            <tr><td colspan="4" class="empty">填写条件后点击查询</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section class="panel">
+      <h2>原始 JSON <button id="copyRaw" type="button" class="tiny">复制</button></h2>
+      <pre id="raw">点击左侧任意一行查看原始日志</pre>
+    </section>
+  </div>
+  </section>
+
+  <section id="viewTraces" class="hidden">
+    <div class="toolbar">
+      <label class="field">数据源
+        <select id="traceDatasource"><option value="">选择 traces 数据源</option></select>
+      </label>
+      <label class="field">服务
+        <div class="combo">
+          <input id="traceService" type="text" placeholder="输入或点击选择服务，可留空" autocomplete="off">
+          <button type="button" class="combo-btn" data-combo="traceService" aria-label="展开服务列表">▾</button>
+          <div class="combo-list hidden" id="traceServiceList"></div>
+        </div>
+      </label>
+      <label class="field">操作
+        <input id="traceOperation" type="text" placeholder="操作名，可选">
+      </label>
+      <label class="field">最小耗时
+        <select id="traceMinDuration">
+          <option value="">不限</option>
+          <option value="100ms">&gt;100ms</option>
+          <option value="500ms">&gt;500ms</option>
+          <option value="1s">&gt;1s</option>
+          <option value="5s">&gt;5s</option>
+          <option value="10s">&gt;10s</option>
+        </select>
+      </label>
+      <label class="field">时间范围
+        <select id="traceRange">
+          <option value="15m">最近 15 分钟</option>
+          <option value="1h" selected>最近 1 小时</option>
+          <option value="6h">最近 6 小时</option>
+          <option value="1d">最近 1 天</option>
+          <option value="7d">最近 7 天</option>
+          <option value="custom">自定义</option>
+        </select>
+      </label>
+      <div class="custom-range hidden" id="traceCustomRange">
+        <label class="field">开始
+          <input id="traceStartTime" type="datetime-local">
+        </label>
+        <label class="field">结束
+          <input id="traceEndTime" type="datetime-local">
+        </label>
+      </div>
+      <label class="field">条数
+        <select id="traceLimit">
+          <option value="20" selected>20</option>
+          <option value="50">50</option>
+          <option value="100">100</option>
+        </select>
+      </label>
+      <button id="traceSearch" class="primary">查询</button>
+      <button id="traceRefresh" title="刷新 traces 数据源与服务">刷新</button>
+    </div>
+
+    <div class="meta" id="traceMeta"></div>
+    <div class="layout">
+      <section class="panel">
+        <h2>链路列表</h2>
+        <div class="tableWrap">
+          <table>
+            <thead>
+              <tr><th>Trace ID</th><th>服务</th><th>操作</th><th>开始时间</th><th>耗时</th><th>错误</th></tr>
+            </thead>
+            <tbody id="traceRows">
+              <tr><td colspan="6" class="empty">选择数据源后点击查询</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <section class="panel">
+        <h2>Trace 详情与关联日志 <button id="copyTrace" type="button" class="tiny">复制</button></h2>
+        <pre id="traceDetail">点击左侧任意一行查看 span 与关联日志</pre>
+      </section>
+    </div>
+  </section>
+</main>
+<script>
+(() => {
+  const plugin = window.dbxPlugin;
+  const state = { connectionId: "", items: [], response: null, traces: [], traceDatasources: [], traceLoaded: false };
+  const $ = (id) => document.getElementById(id);
+
+  function setStatus(text, isError = false) {
+    const el = $("status");
+    el.textContent = text || "";
+    el.classList.toggle("error", isError);
+  }
+
+  function normalizeError(error) {
+    const message = typeof error === "string" ? error : (error && error.message) || JSON.stringify(error || "unknown error");
+    return message.replace(/^[a-z_]+:\s*/, "");
+  }
+
+  async function invoke(method, params = {}, timeoutMs = 60000) {
+    if (!plugin) throw new Error("DBX 宿主桥不可用");
+    await plugin.ready;
+    return plugin.invoke(method, { connectionId: state.connectionId, ...params }, { timeoutMs });
+  }
+
+  function option(select, value, label) {
+    const opt = document.createElement("option");
+    opt.value = value;
+    opt.textContent = label;
+    select.appendChild(opt);
+  }
+
+  function fillSelect(select, values, placeholder, labelOf) {
+    select.innerHTML = "";
+    option(select, "", placeholder);
+    for (const value of values) {
+      const text = labelOf ? labelOf(value) : String(value);
+      option(select, value, text);
+    }
+  }
+
+  const combos = { service: [], traceService: [] };
+
+  function setComboValues(inputId, values) {
+    combos[inputId] = values;
+    hideCombo(inputId);
+  }
+
+  function hideCombo(inputId) {
+    const list = $(inputId + "List");
+    if (list) list.classList.add("hidden");
+  }
+
+  function renderCombo(inputId) {
+    const input = $(inputId);
+    const list = $(inputId + "List");
+    const keyword = input.value.trim().toLowerCase();
+    const values = (combos[inputId] || []).filter((value) => !keyword || value.toLowerCase().includes(keyword));
+    list.innerHTML = "";
+    if (!values.length) {
+      const empty = document.createElement("div");
+      empty.className = "combo-empty";
+      empty.textContent = (combos[inputId] || []).length ? "无匹配服务" : "暂无服务数据";
+      list.appendChild(empty);
+    } else {
+      values.slice(0, 300).forEach((value) => {
+        const item = document.createElement("div");
+        item.className = "combo-item";
+        item.textContent = value;
+        item.onclick = () => {
+          input.value = value;
+          hideCombo(inputId);
+        };
+        list.appendChild(item);
+      });
+    }
+    list.classList.remove("hidden");
+  }
+
+  function bindCombo(inputId) {
+    const input = $(inputId);
+    const button = document.querySelector(`[data-combo="${inputId}"]`);
+    const list = $(inputId + "List");
+    input.addEventListener("focus", () => renderCombo(inputId));
+    input.addEventListener("input", () => renderCombo(inputId));
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" || event.key === "Enter") hideCombo(inputId);
+    });
+    button.onclick = () => {
+      if (list.classList.contains("hidden")) renderCombo(inputId);
+      else hideCombo(inputId);
+    };
+    document.addEventListener("click", (event) => {
+      if (!list.contains(event.target) && event.target !== input && event.target !== button) hideCombo(inputId);
+    });
+  }
+
+  function extractList(payload, key) {
+    if (!payload) return [];
+    if (Array.isArray(payload)) return payload;
+    return payload[key] || [];
+  }
+
+  async function loadDatasources() {
+    setStatus("加载数据源…");
+    let datasources = [];
+    try {
+      const active = await invoke("loghub/activeDatasource", { category: "logs" });
+      datasources = extractList(active, "datasources");
+    } catch (error) {
+      setStatus(normalizeError(error), true);
+    }
+    if (!datasources.length) {
+      try {
+        const listed = await invoke("loghub/datasources");
+        datasources = extractList(listed, "items");
+      } catch (error) {
+        setStatus(normalizeError(error), true);
+      }
+    }
+    state.datasources = datasources;
+    const codes = datasources
+      .map((ds) => (typeof ds === "string" ? ds : ds && ds.code))
+      .filter(Boolean);
+    fillSelect($("datasource"), codes, "默认数据源", (code) => {
+      const match = datasources.find((ds) => (typeof ds === "string" ? ds : ds && ds.code) === code);
+      return match && match.name ? `${match.name} (${code})` : code;
+    });
+    setStatus(datasources.length ? `共 ${datasources.length} 个数据源` : "未发现数据源");
+    await loadServices();
+  }
+
+  async function loadServices() {
+    const datasource = $("datasource").value;
+    setStatus("加载服务…");
+    try {
+      const result = await invoke("loghub/services", datasource ? { datasource } : {});
+      const services = extractList(result, "services")
+        .map((item) => (typeof item === "string" ? item : item && (item.service || item.name || item.code)))
+        .filter(Boolean);
+      state.services = services;
+      setComboValues("service", services);
+      setStatus(services.length ? `共 ${services.length} 个服务` : "未发现服务");
+    } catch (error) {
+      state.services = [];
+      setComboValues("service", []);
+      setStatus(normalizeError(error), true);
+    }
+  }
+
+  function buildParams() {
+    const service = $("service").value.trim();
+    const queryText = $("queryText").value.trim();
+    if (!service) throw new Error("请选择或输入服务：OpsHub 要求按服务查询");
+    const params = {
+      limit: Number($("limit").value) || 100,
+      sortDirection: $("sortDirection").value,
+    };
+    if (service) params.service = service;
+    if (queryText) params.queryText = queryText;
+    const datasource = $("datasource").value.trim();
+    if (datasource) params.datasource = datasource;
+
+    const range = $("range").value;
+    if (range === "custom") {
+      const start = $("startTime").value;
+      const end = $("endTime").value;
+      if (!start || !end) throw new Error("自定义时间范围需要同时填写开始与结束");
+      const startMs = new Date(start).getTime();
+      const endMs = new Date(end).getTime();
+      if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
+        throw new Error("结束时间必须晚于开始时间");
+      }
+      params.startTime = startMs;
+      params.endTime = endMs;
+    } else {
+      params.relative = range;
+    }
+    return params;
+  }
+
+  async function searchLogs() {
+    let params;
+    try {
+      params = buildParams();
+    } catch (error) {
+      setStatus(normalizeError(error), true);
+      return;
+    }
+    $("search").disabled = true;
+    setStatus("查询中…");
+    $("resultMeta").textContent = "";
+    try {
+      const result = await invoke("loghub/search", params);
+      state.response = result;
+      state.items = Array.isArray(result.items) ? result.items : [];
+      renderRows();
+      const meta = document.createDocumentFragment();
+      const count = document.createElement("span");
+      count.textContent = `返回 ${state.items.length} 条`;
+      meta.appendChild(count);
+      if (result.has_more) {
+        const more = document.createElement("span");
+        more.className = "pill warn";
+        more.textContent = "has_more: 还有更多结果";
+        meta.appendChild(more);
+      }
+      if (params.relative) {
+        const rel = document.createElement("span");
+        rel.className = "pill";
+        rel.textContent = `范围 ${params.relative}`;
+        meta.appendChild(rel);
+      }
+      $("resultMeta").appendChild(meta);
+      setStatus("查询完成");
+    } catch (error) {
+      state.items = [];
+      renderRows("查询失败");
+      setStatus(normalizeError(error), true);
+    } finally {
+      $("search").disabled = false;
+    }
+  }
+
+  function pick(item, keys) {
+    for (const key of keys) {
+      const value = item && item[key];
+      if (value !== undefined && value !== null && value !== "") return value;
+    }
+    return "";
+  }
+
+  function labelValue(item, key) {
+    if (!item || !item.labels || typeof item.labels !== "object") return "";
+    const value = item.labels[key];
+    return value === undefined || value === null ? "" : value;
+  }
+
+  function formatTimestamp(value) {
+    if (value === undefined || value === null || value === "") return "-";
+    if (typeof value === "number") {
+      const ms = value < 1e12 ? value * 1000 : value;
+      const date = new Date(ms);
+      return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+    }
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+  }
+
+  function messageOf(item) {
+    const value = pick(item, ["message", "line", "msg", "raw"]);
+    if (value !== "") return typeof value === "string" ? value : JSON.stringify(value);
+    return JSON.stringify(item);
+  }
+
+  function renderRows(emptyText = "没有匹配的日志") {
+    const tbody = $("rows");
+    tbody.innerHTML = "";
+    $("raw").textContent = "点击左侧任意一行查看原始日志";
+    if (!state.items.length) {
+      const row = document.createElement("tr");
+      const cell = document.createElement("td");
+      cell.colSpan = 4;
+      cell.className = "empty";
+      cell.textContent = emptyText;
+      row.appendChild(cell);
+      tbody.appendChild(row);
+      return;
+    }
+    state.items.forEach((item) => {
+      const row = document.createElement("tr");
+      const timestamp = document.createElement("td");
+      timestamp.textContent = formatTimestamp(pick(item, ["timestamp", "time", "@timestamp"]));
+      const service = document.createElement("td");
+      service.textContent = pick(item, ["service"]) || labelValue(item, "service") || item.stream || "-";
+      const level = document.createElement("td");
+      level.textContent = pick(item, ["level"]) || labelValue(item, "level") || "-";
+      const message = document.createElement("td");
+      message.className = "msg";
+      message.textContent = messageOf(item);
+      message.title = message.textContent;
+      row.append(timestamp, service, level, message);
+      row.onclick = () => selectRow(row, item);
+      tbody.appendChild(row);
+    });
+  }
+
+  function selectRow(row, item) {
+    document.querySelectorAll("#rows tr").forEach((el) => el.classList.remove("active"));
+    row.classList.add("active");
+    $("raw").textContent = JSON.stringify(item, null, 2);
+  }
+
+  $("range").onchange = () => {
+    $("customRange").classList.toggle("hidden", $("range").value !== "custom");
+  };
+  $("datasource").onchange = () => loadServices();
+  $("refresh").onclick = () => loadDatasources().catch((error) => setStatus(normalizeError(error), true));
+  $("search").onclick = searchLogs;
+  $("queryText").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") searchLogs();
+  });
+
+  // ---- 链路追踪 ----
+  function formatDuration(value) {
+    if (value === undefined || value === null || value === "") return "-";
+    return value < 1000 ? `${value} ms` : `${(value / 1000).toFixed(2)} s`;
+  }
+
+  function traceErrorOf(result) {
+    if (!result || !result.error) return "";
+    return typeof result.error === "string" ? result.error : JSON.stringify(result.error);
+  }
+
+  async function loadTraceDatasources() {
+    setStatus("加载 traces 数据源…");
+    let datasources = [];
+    try {
+      const active = await invoke("loghub/activeDatasource", { category: "traces" });
+      datasources = extractList(active, "datasources");
+    } catch (error) {
+      setStatus(normalizeError(error), true);
+    }
+    if (!datasources.length) {
+      try {
+        const listed = await invoke("loghub/datasources");
+        datasources = extractList(listed, "items").filter((ds) => ds && ds.category === "traces");
+      } catch (error) {
+        setStatus(normalizeError(error), true);
+      }
+    }
+    state.traceDatasources = datasources;
+    const codes = datasources
+      .map((ds) => (typeof ds === "string" ? ds : ds && ds.code))
+      .filter(Boolean);
+    fillSelect($("traceDatasource"), codes, "选择 traces 数据源", (code) => {
+      const match = datasources.find((ds) => (typeof ds === "string" ? ds : ds && ds.code) === code);
+      return match && match.name ? `${match.name} (${code})` : code;
+    });
+    if (codes.length && !$("traceDatasource").value) $("traceDatasource").value = codes[0];
+    setStatus(codes.length ? `共 ${codes.length} 个 traces 数据源` : "未发现 traces 数据源");
+    await loadTraceServices();
+  }
+
+  async function loadTraceServices() {
+    const datasource = $("traceDatasource").value;
+    if (!datasource) {
+      setComboValues("traceService", []);
+      return;
+    }
+    const ranges = ["15m", "1h", "24h", "7d"];
+    try {
+      const results = await Promise.all(
+        ranges.map((relative) =>
+          invoke("loghub/traceServices", { datasource, relative }).catch(() => null)
+        )
+      );
+      const names = new Set();
+      for (const result of results) {
+        for (const name of extractList(result, "services")) {
+          if (typeof name === "string" && name !== "<root span not yet received>") names.add(name);
+        }
+      }
+      const services = Array.from(names).sort((a, b) => a.localeCompare(b));
+      setComboValues("traceService", services);
+      if (services.length) setStatus(`共 ${services.length} 个服务（合并最近 15m/1h/24h/7d）`);
+    } catch (error) {
+      setComboValues("traceService", []);
+      setStatus(normalizeError(error), true);
+    }
+  }
+
+  async function searchTraces() {
+    const datasource = $("traceDatasource").value;
+    if (!datasource) {
+      setStatus("请先选择 traces 数据源", true);
+      return;
+    }
+    const params = {
+      datasource,
+      limit: Number($("traceLimit").value) || 20,
+    };
+    const range = $("traceRange").value;
+    if (range === "custom") {
+      const start = $("traceStartTime").value;
+      const end = $("traceEndTime").value;
+      if (!start || !end) {
+        setStatus("自定义时间范围需要同时填写开始与结束", true);
+        return;
+      }
+      const startMs = new Date(start).getTime();
+      const endMs = new Date(end).getTime();
+      if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
+        setStatus("结束时间必须晚于开始时间", true);
+        return;
+      }
+      params.startTime = startMs;
+      params.endTime = endMs;
+    } else {
+      params.relative = range;
+    }
+    const service = $("traceService").value.trim();
+    const operation = $("traceOperation").value.trim();
+    const minDuration = $("traceMinDuration").value;
+    if (service) params.service = service;
+    if (operation) params.operation = operation;
+    if (minDuration) params.minDuration = minDuration;
+
+    $("traceSearch").disabled = true;
+    setStatus("查询链路中…");
+    $("traceMeta").textContent = "";
+    try {
+      const result = await invoke("loghub/traces", params);
+      state.traces = Array.isArray(result.traces) ? result.traces : [];
+      renderTraceRows();
+      const meta = document.createDocumentFragment();
+      const count = document.createElement("span");
+      count.textContent = `返回 ${state.traces.length} 条`;
+      meta.appendChild(count);
+      const total = document.createElement("span");
+      total.className = "pill";
+      total.textContent = `total ${result.total || 0}`;
+      meta.appendChild(total);
+      const serverError = traceErrorOf(result);
+      if (serverError) {
+        const err = document.createElement("span");
+        err.className = "pill warn";
+        err.textContent = serverError;
+        meta.appendChild(err);
+      }
+      $("traceMeta").appendChild(meta);
+      setStatus("链路查询完成");
+    } catch (error) {
+      state.traces = [];
+      renderTraceRows("查询失败");
+      setStatus(normalizeError(error), true);
+    } finally {
+      $("traceSearch").disabled = false;
+    }
+  }
+
+  function renderTraceRows(emptyText = "没有匹配的链路") {
+    const tbody = $("traceRows");
+    tbody.innerHTML = "";
+    $("traceDetail").textContent = "点击左侧任意一行查看 span 与关联日志";
+    if (!state.traces.length) {
+      const row = document.createElement("tr");
+      const cell = document.createElement("td");
+      cell.colSpan = 6;
+      cell.className = "empty";
+      cell.textContent = emptyText;
+      row.appendChild(cell);
+      tbody.appendChild(row);
+      return;
+    }
+    state.traces.forEach((trace) => {
+      const row = document.createElement("tr");
+      const id = document.createElement("td");
+      id.className = "msg";
+      id.textContent = trace.trace_id || "-";
+      id.title = id.textContent;
+      const service = document.createElement("td");
+      service.textContent = trace.root_service || "-";
+      const operation = document.createElement("td");
+      operation.className = "msg";
+      operation.textContent = trace.root_operation || "-";
+      operation.title = operation.textContent;
+      const started = document.createElement("td");
+      started.textContent = formatTimestamp(trace.start_time_ms);
+      const duration = document.createElement("td");
+      duration.textContent = formatDuration(trace.duration_ms);
+      const hasError = document.createElement("td");
+      hasError.textContent = trace.has_error ? "是" : "-";
+      row.append(id, service, operation, started, duration, hasError);
+      row.onclick = () => selectTrace(row, trace);
+      tbody.appendChild(row);
+    });
+  }
+
+  async function selectTrace(row, trace) {
+    document.querySelectorAll("#traceRows tr").forEach((el) => el.classList.remove("active"));
+    row.classList.add("active");
+    const datasource = $("traceDatasource").value;
+    $("traceDetail").textContent = "加载 trace 详情…";
+    try {
+      const detail = await invoke("loghub/trace", { traceId: trace.trace_id, datasource });
+      let correlated = null;
+      try {
+        correlated = await invoke("loghub/traceLogs", {
+          traceId: trace.trace_id,
+          traceDatasource: datasource,
+          limit: 100,
+        });
+      } catch (error) {
+        correlated = { error: normalizeError(error) };
+      }
+      $("traceDetail").textContent = JSON.stringify({ trace: detail, correlated_logs: correlated }, null, 2);
+      const spanCount = Array.isArray(detail && detail.spans) ? detail.spans.length : 0;
+      const logCount = correlated && Array.isArray(correlated.logs) ? correlated.logs.length : 0;
+      setStatus(`已加载 ${spanCount} 个 span、${logCount} 条关联日志`);
+    } catch (error) {
+      $("traceDetail").textContent = normalizeError(error);
+      setStatus(normalizeError(error), true);
+    }
+  }
+
+  function switchView(view) {
+    document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab.dataset.view === view));
+    $("viewLogs").classList.toggle("hidden", view !== "logs");
+    $("viewTraces").classList.toggle("hidden", view !== "traces");
+    if (view === "traces" && !state.traceLoaded) {
+      state.traceLoaded = true;
+      loadTraceDatasources().catch((error) => setStatus(normalizeError(error), true));
+    }
+  }
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setStatus("已复制到剪贴板");
+    } catch (error) {
+      setStatus("复制失败，请手动选择文本", true);
+    }
+  }
+
+  document.querySelectorAll(".tab").forEach((tab) => {
+    tab.onclick = () => switchView(tab.dataset.view);
+  });
+  $("traceDatasource").onchange = () => loadTraceServices();
+  $("traceRange").onchange = () => {
+    $("traceCustomRange").classList.toggle("hidden", $("traceRange").value !== "custom");
+  };
+  $("traceRefresh").onclick = () => loadTraceDatasources().catch((error) => setStatus(normalizeError(error), true));
+  $("traceSearch").onclick = searchTraces;
+  $("traceOperation").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") searchTraces();
+  });
+  $("copyRaw").onclick = () => copyText($("raw").textContent);
+  $("copyTrace").onclick = () => copyText($("traceDetail").textContent);
+  bindCombo("service");
+  bindCombo("traceService");
+
+  (async () => {
+    if (!plugin) {
+      setStatus("DBX 宿主桥不可用，请在 DBX 内打开本插件", true);
+      return;
+    }
+    await plugin.ready;
+    state.connectionId = (plugin.context && plugin.context.connectionId) || "";
+    $("connectionName").textContent = (plugin.context && plugin.context.connectionName) || "";
+    try {
+      await loadDatasources();
+    } catch (error) {
+      setStatus(normalizeError(error), true);
+    }
+  })();
+})();
+</script>
+</body>
+</html>

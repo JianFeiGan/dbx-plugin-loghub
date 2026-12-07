@@ -1,0 +1,151 @@
+{
+  "$schema": "https://raw.githubusercontent.com/t8y2/dbx/main/plugins/manifest.schema.json",
+  "manifest_version": 1,
+  "id": "io.github.jianfeigan.loghub",
+  "name": "OpsHub 日志查询 (MCP)",
+  "version": "0.1.6",
+  "publisher": "jianfeigan",
+  "description": "在 DBX 内连接 OpsHub 日志系统（LogHub），浏览数据源与服务、按关键字与时间范围查询日志与链路追踪，并通过只读 MCP 工具供外部 AI 调用。",
+  "source": "https://github.com/jianfeigan/tool_back",
+  "homepage": "https://github.com/jianfeigan/tool_back",
+  "icon": "assets/plugin.svg",
+  "engines": {
+    "dbx": ">=0.6.43",
+    "host_api": "1"
+  },
+  "permissions": [
+    "host.workbench"
+  ],
+  "entrypoints": {
+    "backend": {
+      "executable": "bin/dbx-plugin-loghub"
+    },
+    "ui": {
+      "root": "ui",
+      "entry": "ui/index.html"
+    }
+  },
+  "contributions": [
+    {
+      "type": "connection-provider",
+      "id": "io.github.jianfeigan.loghub.connection",
+      "label": "OpsHub 日志 (MCP)",
+      "icon": "assets/connection.svg",
+      "database_type": "loghub-mcp",
+      "description": "连接 OpsHub 日志系统（只读）。OpsHub 仅支持 OIDC（企业 SSO）登录，请在浏览器登录后从 localStorage 复制 access_token；凭证仅保存在本机 sidecar 内存中。",
+      "fields": [
+        {
+          "key": "display_name",
+          "label": "连接名称",
+          "type": "text",
+          "binding": "name",
+          "default": "OpsHub",
+          "required": true
+        },
+        {
+          "key": "base_url",
+          "label": "OpsHub 地址",
+          "type": "text",
+          "binding": "config",
+          "placeholder": "https://opshub.example.com",
+          "required": true
+        },
+        {
+          "key": "access_token",
+          "label": "Access Token（必填）",
+          "type": "password",
+          "binding": "secret",
+          "placeholder": "浏览器登录后从 localStorage 的 opshub_access_token 复制",
+          "required": true
+        },
+        {
+          "key": "refresh_token",
+          "label": "Refresh Token（可选）",
+          "type": "password",
+          "binding": "secret",
+          "placeholder": "从 localStorage 的 opshub_refresh_token 复制；401 时自动刷新"
+        },
+        {
+          "key": "timeout_secs",
+          "label": "请求超时（秒）",
+          "type": "number",
+          "binding": "config",
+          "default": 30
+        },
+        {
+          "key": "insecure_skip_verify",
+          "label": "跳过 TLS 证书校验",
+          "type": "boolean",
+          "binding": "config",
+          "default": false
+        }
+      ],
+      "workbench": "io.github.jianfeigan.loghub.workbench",
+      "capabilities": ["test", "connect", "disconnect"]
+    },
+    {
+      "type": "workbench",
+      "id": "io.github.jianfeigan.loghub.workbench",
+      "label": "OpsHub 日志查询",
+      "description": "浏览数据源与服务，按关键字与时间范围查询日志并查看原始 JSON。",
+      "icon": "assets/plugin.svg"
+    },
+    {
+      "type": "mcp",
+      "id": "io.github.jianfeigan.loghub.mcp",
+      "description": "OpsHub 日志与链路追踪 MCP 工具：数据源/服务列表、日志检索、日志上下文、trace 搜索与详情、trace 关联日志，全部为只读操作。同时提供给 DBX 内置 AI 与外部 dbx MCP。",
+      "external_tools": true,
+      "toolsets": [
+        { "id": "query", "title": "日志与链路查询" }
+      ],
+      "tools": {
+        "list_datasources": { "toolset": "query", "access": "read" },
+        "list_services": { "toolset": "query", "access": "read" },
+        "search_logs": { "toolset": "query", "access": "read" },
+        "get_log_context": { "toolset": "query", "access": "read" },
+        "list_trace_services": { "toolset": "query", "access": "read" },
+        "search_traces": { "toolset": "query", "access": "read" },
+        "get_trace": { "toolset": "query", "access": "read" },
+        "get_trace_logs": { "toolset": "query", "access": "read" }
+      }
+    }
+  ],
+  "localizations": {
+    "zh-CN": {
+      "name": "OpsHub 日志查询 (MCP)",
+      "description": "在 DBX 内连接 OpsHub 日志系统（LogHub），浏览数据源与服务、按关键字与时间范围查询日志与链路追踪，并通过只读 MCP 工具供外部 AI 调用。",
+      "contributions": {
+        "io.github.jianfeigan.loghub.connection": {
+          "label": "OpsHub 日志 (MCP) 连接",
+          "description": "连接 OpsHub 日志系统（只读）。OpsHub 仅支持 OIDC（企业 SSO）登录，请在浏览器登录后从 localStorage 复制 access_token；凭证仅保存在本机 sidecar 内存中。",
+          "fields": {
+            "display_name": { "label": "连接名称" },
+            "base_url": { "label": "OpsHub 地址" },
+            "access_token": { "label": "Access Token（必填）" },
+            "refresh_token": { "label": "Refresh Token（可选）" },
+            "timeout_secs": { "label": "请求超时（秒）" },
+            "insecure_skip_verify": { "label": "跳过 TLS 证书校验" }
+          }
+        },
+        "io.github.jianfeigan.loghub.workbench": {
+          "label": "OpsHub 日志查询",
+          "description": "浏览数据源与服务，按关键字与时间范围查询日志并查看原始 JSON。"
+        }
+      }
+    },
+    "en": {
+      "name": "OpsHub Logs (MCP)",
+      "description": "Connect DBX to OpsHub LogHub: browse datasources and services, search logs by keyword and time range, and expose read-only MCP tools to external AI clients.",
+      "contributions": {
+        "io.github.jianfeigan.loghub.connection": {
+          "label": "OpsHub Logs (MCP) Connection",
+          "description": "Connect to OpsHub LogHub (read-only). OpsHub only supports OIDC (DingTalk) login; paste the access token from browser localStorage. Credentials stay in local sidecar memory."
+        },
+        "io.github.jianfeigan.loghub.workbench": {
+          "label": "OpsHub Logs",
+          "description": "Browse datasources and services, search logs and inspect raw JSON."
+        }
+      }
+    }
+  }
+}
