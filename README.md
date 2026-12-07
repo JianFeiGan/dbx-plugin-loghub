@@ -4,7 +4,7 @@
 
 - 插件 ID：`io.github.jianfeigan.loghub`
 - 连接类型：`loghub-mcp`
-- 版本：`0.1.6`
+- 版本：`0.1.7`
 - 形态：Go sidecar + 单文件静态工作台
 - 许可证：Apache-2.0
 
@@ -127,9 +127,7 @@ npx --yes @dbx-app/plugin-cli@0.1.9 package .
 
 ### 打包产物
 
-- 路径：`dist/io.github.jianfeigan.loghub-0.1.6-darwin-arm64.dbxp`
-- 大小：`5,680,432` 字节
-- SHA256：`8275823324c23b8467635fd614ccb4095eb969d5999d34303a84c49252c11983`
+发布由 GitHub Release 触发（`.github/workflows/plugin-release.yml` 调用官方 reusable workflow），自动为 5 个平台构建未签名 `.dbxp` 与 `artifact.json`，见 [Releases](https://github.com/JianFeiGan/dbx-plugin-loghub/releases)。
 
 ## 真实联调
 
