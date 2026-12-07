@@ -3,7 +3,7 @@
   "manifest_version": 1,
   "id": "io.github.jianfeigan.loghub",
   "name": "OpsHub 日志查询 (MCP)",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "publisher": "jianfeigan",
   "description": "在 DBX 内连接 OpsHub 日志系统（LogHub），浏览数据源与服务、按关键字与时间范围查询日志与链路追踪，并通过只读 MCP 工具供外部 AI 调用。",
   "source": "https://github.com/JianFeiGan/dbx-plugin-loghub",

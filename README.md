@@ -4,7 +4,7 @@
 
 - 插件 ID：`io.github.jianfeigan.loghub`
 - 连接类型：`loghub-mcp`
-- 版本：`0.1.7`
+- 版本：`0.1.8`
 - 形态：Go sidecar + 单文件静态工作台
 - 许可证：Apache-2.0
 
@@ -52,12 +52,12 @@
 ```json
 {
   "time_range": { "relative": "15m", "start": null, "end": null },
-  "service": "api-management-service",
-  "query_text": "账号限流",
+  "service": "demo-service",
+  "query_text": "timeout",
   "filters": [],
   "limit": 100,
   "sort": { "field": "timestamp", "direction": "desc" },
-  "datasource": "prod-loki"
+  "datasource": "prod-logs"
 }
 ```
 
@@ -74,7 +74,7 @@
 
 ### Traces 工具参数
 
-数据源示例：日志用 `prod-loki`，链路用 `prod-tempo`。
+数据源示例：日志用 `prod-logs`，链路用 `prod-traces`。
 
 | 工具 | 参数 |
 | --- | --- |
@@ -123,7 +123,7 @@ npx --yes @dbx-app/plugin-cli@0.1.9 package .
 
 `scripts/probe-mcp.py` 当前覆盖 55 项检查：8 个只读工具、logs/traces 请求体与 query 参数、token 透传与 401/403 刷新、traceId/limit/时间/缺参校验，以及 Tempo error 字段透传。
 
-安装：DBX 插件中心 → 设置 → 允许未签名开发包 → 从文件安装 `dist/io.github.jianfeigan.loghub-0.1.2-<platform>.dbxp`。
+安装：DBX 插件中心 → 设置 → 允许未签名开发包 → 从文件安装 `dist/io.github.jianfeigan.loghub-0.1.8-<platform>.dbxp`。
 
 ### 打包产物
 
@@ -136,13 +136,13 @@ probe 使用本地 fake OpsHub，不依赖真实凭证。
 已使用 OpsHub 生产环境（`https://opshub.example.com`，OIDC 登录）实测通过（2026-11-27）：
 
 - `connection/test`：`GET /auth/me` 返回 `auth_source=oidc`
-- `list_datasources`：返回 prod-loki（生产，默认）、test-loki（测试）、hk-loki（生产）等
-- `list_services`：prod-loki 返回 134 个服务
-- `search_logs`：`service=api-management-service` + `queryText=账号限流` + `relative=15m` 返回 100 条，`total=100`、`has_more=true`
+- `list_datasources`：返回 `prod-logs`（默认）、`test-logs` 等数据源示例
+- `list_services`：按时间范围返回服务列表
+- `search_logs`：`service=demo-service` + `queryText=timeout` + `relative=15m` 返回 100 条，`total=100`、`has_more=true`
 - `get_log_context`：用返回日志的 timestamp/labels/stream 取得 before=2、after=2
 - 只传 queryText 时在 sidecar 本地被拒绝（service 必填）
 
-Traces 真实联调（0.1.2，`prod-tempo`）：
+Traces 真实联调（0.1.2 起，示例数据源 `prod-traces`）：
 
 - `list_trace_services`：`relative=1h` 返回 14 个服务
 - `search_traces`：`relative=1h&limit=20` 返回 20 条，`total=20`
