@@ -29,7 +29,7 @@ func (p *plugin) Handle(
 func main() {
 	metadata := dbxpluginsdk.Metadata{
 		ID:           "io.github.jianfeigan.loghub",
-		Version:      "0.1.8",
+		Version:      "0.1.9",
 		Capabilities: []string{"connections"},
 	}
 	server := dbxpluginsdk.NewServer(metadata, &plugin{service: rpc.NewService()})

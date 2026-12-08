@@ -4,7 +4,7 @@
 
 - 插件 ID：`io.github.jianfeigan.loghub`
 - 连接类型：`loghub-mcp`
-- 版本：`0.1.8`
+- 版本：`0.1.9`
 - 形态：Go sidecar + 单文件静态工作台
 - 许可证：Apache-2.0
 
@@ -123,7 +123,7 @@ npx --yes @dbx-app/plugin-cli@0.1.9 package .
 
 `scripts/probe-mcp.py` 当前覆盖 55 项检查：8 个只读工具、logs/traces 请求体与 query 参数、token 透传与 401/403 刷新、traceId/limit/时间/缺参校验，以及 Tempo error 字段透传。
 
-安装：DBX 插件中心 → 设置 → 允许未签名开发包 → 从文件安装 `dist/io.github.jianfeigan.loghub-0.1.8-<platform>.dbxp`。
+安装：DBX 插件中心 → 设置 → 允许未签名开发包 → 从文件安装 `dist/io.github.jianfeigan.loghub-0.1.9-<platform>.dbxp`。
 
 ### 打包产物
 
