@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -72,12 +74,28 @@ type Request struct {
 
 // Service 管理每个 DBX 连接对应的 OpsHub 客户端。
 type Service struct {
-	mu       sync.Mutex
-	sessions map[string]*loghub.Client
+	mu        sync.Mutex
+	sessions  map[string]*loghub.Client
+	storeOnce sync.Once
+	store     *loghub.TokenStore
 }
 
 func NewService() *Service {
 	return &Service{sessions: map[string]*loghub.Client{}}
+}
+
+// tokenStore 懒加载 token 落盘仓库；数据目录不可用时退化为纯内存。
+func (s *Service) tokenStore() *loghub.TokenStore {
+	s.storeOnce.Do(func() {
+		if dir := dataDir(); dir != "" {
+			s.store = loghub.NewFileTokenStore(filepath.Join(dir, "token.json"))
+		}
+	})
+	return s.store
+}
+
+func dataDir() string {
+	return strings.TrimSpace(os.Getenv("DBX_PLUGIN_DATA_DIR"))
 }
 
 func (s *Service) Handle(ctx context.Context, method string, raw json.RawMessage) (any, *Error) {
@@ -130,7 +148,7 @@ func (s *Service) Handle(ctx context.Context, method string, raw json.RawMessage
 }
 
 func (s *Service) testConnection(ctx context.Context, request Request) (any, *Error) {
-	client, buildErr := buildClient(request)
+	client, buildErr := s.buildClient(request)
 	if buildErr != nil {
 		return nil, buildErr
 	}
@@ -182,7 +200,7 @@ func (s *Service) resolveClient(connectionID string, request Request) (*loghub.C
 		}
 		return existing, nil
 	}
-	client, buildErr := buildClient(request)
+	client, buildErr := s.buildClient(request)
 	if buildErr != nil {
 		return nil, buildErr
 	}
@@ -409,8 +427,8 @@ func (s *Service) onlySession() (string, *loghub.Client) {
 	return "", nil
 }
 
-// buildClient 从连接配置构建客户端；凭证只在内存中使用，不写日志。
-func buildClient(request Request) (*loghub.Client, *Error) {
+// buildClient 从连接配置构建客户端；凭证只在内存与插件数据目录中使用，不写日志。
+func (s *Service) buildClient(request Request) (*loghub.Client, *Error) {
 	baseURL, err := resolveEndpoint(request)
 	if err != nil {
 		return nil, err
@@ -421,11 +439,24 @@ func buildClient(request Request) (*loghub.Client, *Error) {
 		RefreshToken:       connectionRefreshToken(request),
 		Timeout:            time.Duration(configInt(request.Connection.ExternalConfig, "timeout_secs", 30)) * time.Second,
 		InsecureSkipVerify: configBool(request.Connection.ExternalConfig, "insecure_skip_verify", false),
+		TokenStore:         s.tokenStore(),
+		StoreKey:           storeKey(request, baseURL),
 	})
 	if clientErr != nil {
 		return nil, mapError(clientErr)
 	}
 	return client, nil
+}
+
+// storeKey 用连接 ID 作 token 落盘键；缺失时退回连接地址，避免多连接互相覆盖。
+func storeKey(request Request, baseURL string) string {
+	if id := strings.TrimSpace(request.ConnectionID); id != "" {
+		return id
+	}
+	if id := strings.TrimSpace(request.Connection.ID); id != "" {
+		return id
+	}
+	return baseURL
 }
 
 // resolveEndpoint 优先使用 base_url；缺失时回退到 DBX 连接的主机与端口。

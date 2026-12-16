@@ -54,6 +54,10 @@ type Config struct {
 	RefreshToken       string
 	Timeout            time.Duration
 	InsecureSkipVerify bool
+	// TokenStore 持久化刷新后的 token；为 nil 时只保存在内存。
+	TokenStore *TokenStore
+	// StoreKey 是 TokenStore 里的连接标识，通常是 DBX 连接 ID。
+	StoreKey string
 }
 
 // Client 是带登录态缓存的 OpsHub 日志查询客户端，只发起读请求。
@@ -66,6 +70,9 @@ type Client struct {
 	token    string
 	refresh  string
 	loginMu  sync.Mutex
+	// configAccess / configRefresh 是 DBX 下发的原始凭证，用于判断用户是否重贴了 token。
+	configAccess  string
+	configRefresh string
 }
 
 const maxBodyBytes = 32 << 20
@@ -86,12 +93,21 @@ func NewClient(cfg Config) (*Client, error) {
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: cfg.InsecureSkipVerify} //nolint:gosec // 连接配置显式允许内网自签证书
-	return &Client{
-		cfg:      cfg,
-		base:     base,
-		authBase: authBase,
-		http:     &http.Client{Transport: transport, Timeout: cfg.Timeout},
-	}, nil
+	client := &Client{
+		cfg:           cfg,
+		base:          base,
+		authBase:      authBase,
+		http:          &http.Client{Transport: transport, Timeout: cfg.Timeout},
+		configAccess:  cfg.AccessToken,
+		configRefresh: cfg.RefreshToken,
+	}
+	// 配置里的凭证没变时，优先用上次刷新后落盘的值：OpsHub 的 refresh_token 轮换，
+	// 旧的已作废，DBX 重新下发的还是那份旧的。
+	if storedAccess, storedRefresh := cfg.TokenStore.Load(cfg.StoreKey, cfg.AccessToken, cfg.RefreshToken); storedAccess != "" {
+		client.token = storedAccess
+		client.refresh = storedRefresh
+	}
+	return client, nil
 }
 
 // normalizeBaseURL 统一接口前缀。线上前端实际使用 /api/v1/loghub/logs/*，
@@ -205,7 +221,10 @@ func (c *Client) refreshAccessToken(ctx context.Context, refreshToken string) er
 	if next := strings.TrimSpace(payload.RefreshToken); next != "" {
 		c.refresh = next
 	}
+	refresh := c.refresh
 	c.mu.Unlock()
+	// 轮换后的 token 必须落盘：否则 sidecar 重启后 DBX 会重新下发已作废的旧 refresh_token。
+	c.cfg.TokenStore.Save(c.cfg.StoreKey, access, refresh, c.configAccess, c.configRefresh)
 	return nil
 }
 

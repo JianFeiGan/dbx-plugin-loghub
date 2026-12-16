@@ -3,7 +3,7 @@
   "manifest_version": 1,
   "id": "io.github.jianfeigan.loghub",
   "name": "OpsHub 日志查询 (MCP)",
-  "version": "0.1.9",
+  "version": "0.2.0",
   "publisher": "jianfeigan",
   "description": "在 DBX 内连接 OpsHub 日志系统（LogHub），浏览数据源与服务、按关键字与时间范围查询日志与链路追踪，并通过只读 MCP 工具供外部 AI 调用。",
   "source": "https://github.com/JianFeiGan/dbx-plugin-loghub",
@@ -32,7 +32,7 @@
       "label": "OpsHub 日志 (MCP)",
       "icon": "assets/connection.svg",
       "database_type": "loghub-mcp",
-      "description": "连接 OpsHub 日志系统（只读）。OpsHub 仅支持 OIDC（企业 SSO）登录，请在浏览器登录后从 localStorage 复制 access_token；凭证仅保存在本机 sidecar 内存中。",
+      "description": "连接 OpsHub 日志系统（只读）。OpsHub 仅支持 OIDC（企业 SSO）登录，请在浏览器登录后从 localStorage 复制 access_token；刷新后的凭证保存在本机插件数据目录。",
       "fields": [
         {
           "key": "display_name",
@@ -148,7 +148,7 @@
       "contributions": {
         "io.github.jianfeigan.loghub.connection": {
           "label": "OpsHub 日志 (MCP) 连接",
-          "description": "连接 OpsHub 日志系统（只读）。OpsHub 仅支持 OIDC（企业 SSO）登录，请在浏览器登录后从 localStorage 复制 access_token；凭证仅保存在本机 sidecar 内存中。",
+          "description": "连接 OpsHub 日志系统（只读）。OpsHub 仅支持 OIDC（企业 SSO）登录，请在浏览器登录后从 localStorage 复制 access_token；刷新后的凭证保存在本机插件数据目录。",
           "fields": {
             "display_name": {
               "label": "连接名称"

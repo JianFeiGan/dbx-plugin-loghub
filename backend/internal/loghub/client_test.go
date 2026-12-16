@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -612,5 +613,73 @@ func TestTraceLogsRequestBody(t *testing.T) {
 	}
 	if fake.lastTracePath != "/api/v1/loghub/traces/"+traceID+"/logs" {
 		t.Fatalf("path = %q", fake.lastTracePath)
+	}
+}
+
+// 刷新后落盘的 token 必须在 sidecar 重启（新建 Client）后仍然生效：
+// OpsHub 轮换 refresh_token 后，DBX 重新下发的还是旧的配置值。
+func TestRefreshedTokenSurvivesRestart(t *testing.T) {
+	fake := newFakeOpsHub(t)
+	fake.validTokens["fresh-token"] = true
+	store := NewFileTokenStore(filepath.Join(t.TempDir(), "token.json"))
+	cfg := Config{
+		AccessToken:  "stale-token",
+		RefreshToken: "old-refresh",
+		TokenStore:   store,
+		StoreKey:     "conn-1",
+	}
+
+	first := newTestClient(t, fake, cfg)
+	if _, err := first.ListDatasources(context.Background()); err != nil {
+		t.Fatalf("ListDatasources: %v", err)
+	}
+	if fake.refreshCalls != 1 {
+		t.Fatalf("refresh calls = %d, want 1", fake.refreshCalls)
+	}
+
+	// 重启：DBX 仍下发旧配置，但应直接用落盘的 fresh-token，不再刷新。
+	restarted := newTestClient(t, fake, cfg)
+	if _, err := restarted.ListDatasources(context.Background()); err != nil {
+		t.Fatalf("ListDatasources after restart: %v", err)
+	}
+	if fake.refreshCalls != 1 {
+		t.Fatalf("refresh calls after restart = %d, want 1 (stored token should be reused)", fake.refreshCalls)
+	}
+	if fake.lastAuth != "Bearer fresh-token" {
+		t.Fatalf("auth after restart = %q", fake.lastAuth)
+	}
+}
+
+// 用户重贴 token 时（配置凭证变化），旧落盘值必须失效，不能盖住新凭证。
+func TestChangedConfigDropsStoredToken(t *testing.T) {
+	fake := newFakeOpsHub(t)
+	fake.validTokens["fresh-token"] = true
+	fake.validTokens["pasted-token"] = true
+	store := NewFileTokenStore(filepath.Join(t.TempDir(), "token.json"))
+
+	first := newTestClient(t, fake, Config{
+		AccessToken:  "stale-token",
+		RefreshToken: "old-refresh",
+		TokenStore:   store,
+		StoreKey:     "conn-1",
+	})
+	if _, err := first.ListDatasources(context.Background()); err != nil {
+		t.Fatalf("ListDatasources: %v", err)
+	}
+
+	replaced := newTestClient(t, fake, Config{
+		AccessToken:  "pasted-token",
+		RefreshToken: "pasted-refresh",
+		TokenStore:   store,
+		StoreKey:     "conn-1",
+	})
+	if _, err := replaced.ListDatasources(context.Background()); err != nil {
+		t.Fatalf("ListDatasources after repaste: %v", err)
+	}
+	if fake.lastAuth != "Bearer pasted-token" {
+		t.Fatalf("auth = %q, want pasted token", fake.lastAuth)
+	}
+	if access, _ := store.Load("conn-1", "pasted-token", "pasted-refresh"); access != "" {
+		t.Fatalf("stored token should be dropped, got %q", access)
 	}
 }

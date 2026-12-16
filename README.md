@@ -91,11 +91,11 @@ Traces 响应中的 `error` 字段原样透传：Tempo 数据源未配置关联�
 | --- | --- |
 | OpsHub 地址 | 填写你的 OpsHub 地址，也接受带 `/api/v1` 或 `/api/v1/loghub` 的地址 |
 | Access Token | 必填；以 `Authorization: Bearer <token>` 发送 |
-| Refresh Token | 可选；Access Token 失效时调用 `/auth/refresh` 换新 token |
+| Refresh Token | 可选；Access Token 失效时调用 `/auth/refresh` 换新 token。OpsHub 会轮换 refresh_token，刷新结果落盘后重启仍有效 |
 | 请求超时 | 默认 30 秒 |
 | 跳过 TLS 证书校验 | 仅内网自签证书场景开启 |
 
-凭证优先级：Access Token → 已缓存 Token → Refresh Token。两者都失效时返回明确提示，要求重新粘贴 token。Token 仅在进程内存中使用，不写入磁盘或日志。
+凭证优先级：已持久化的刷新结果 → 连接配置的 Access Token → Refresh Token。两者都失效时返回明确提示，要求重新粘贴 token。刷新后的 token 会写入插件数据目录 `token.json`（权限 0600），不会写日志。
 
 ### OpsHub 登录与 Token 获取
 
@@ -105,6 +105,7 @@ OpsHub 没有账号密码体系，唯一启用的认证源是 OIDC（企业 SSO�
 2. 打开浏览器开发者工具 → Application / Storage → Local Storage → `https://opshub.example.com`。
 3. 复制 `opshub_access_token` 填入连接的 Access Token；如需自动刷新，再复制 `opshub_refresh_token` 填入 Refresh Token。
 4. 保存连接后，插件用 `GET /api/v1/auth/me` 验证 token 并展示当前用户。该接口未认证时返回 403 `Not authenticated`，插件会把它与业务接口的 401 一样视为 token 失效，并在已配置 Refresh Token 时自动刷新后重试。
+5. 刷新成功后新 token 会写入插件数据目录的 `token.json`，sidecar 重启后自动复用。重新粘贴 token 时，配置与落盘记录不一致，旧记录自动作废。
 
 ## 构建与验证
 
